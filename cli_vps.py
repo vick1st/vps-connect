@@ -182,6 +182,7 @@ def print_menu():
     print("[3] Conectar a uma VPS")
     print("[4] Remover perfil")
     print("[5] Editar perfil")
+    print("[6] Criar túnel (encaminhar porta)")
     print("[0] Sair")
     print("-" * 50)
 
@@ -376,6 +377,67 @@ def _ssh_exec(user, host, port, key_path=None, password=None):
         os.execvpe("sshpass", ["sshpass", "-e"] + ssh_args, env)
 
 
+def tunnel_vps(name=None, local_port=None, remote_port=None, remote_host="localhost"):
+    if not name:
+        name = select_profile()
+        if not name:
+            return
+
+    config = load_config()
+    if name not in config["vps"]:
+        print(f"Erro: Perfil '{name}' não encontrado.")
+        return
+
+    if not local_port:
+        local_port = _ask("Porta local")
+        if not local_port:
+            return
+    if not remote_port:
+        remote_port = _ask("Porta remota", default=str(local_port))
+
+    parts = config["vps"][name].split("|")
+    if len(parts) == 3:
+        user_host_port, auth_type, credential = parts
+    else:
+        user_host_port, credential = parts
+        auth_type = "key"
+
+    user, host_port = user_host_port.split("@")
+    host, port = host_port.split(":")
+    port = int(port)
+
+    print(f"\nTúnel: localhost:{local_port} -> {remote_host}:{remote_port} (via {name})")
+    print("Pressione Ctrl+C para encerrar.\n")
+
+    if auth_type == "key":
+        key_path = os.path.expanduser(credential)
+        if not os.path.exists(key_path):
+            print(f"Erro: Arquivo de chave não encontrado: {key_path}")
+            return
+        _ssh_tunnel_exec(user, host, port, local_port, remote_port, remote_host, key_path=key_path)
+    else:
+        password = keyring.get_password(KEYRING_SERVICE, name) or getpass.getpass("Senha: ")
+        _ssh_tunnel_exec(user, host, port, local_port, remote_port, remote_host, password=password)
+
+
+def _ssh_tunnel_exec(user, host, port, local_port, remote_port, remote_host, key_path=None, password=None):
+    """Substitui o processo atual por 'ssh -N -L' — encaminhamento de porta local."""
+    forward = f"{local_port}:{remote_host}:{remote_port}"
+    ssh_args = ["ssh", "-N", "-L", forward, f"{user}@{host}", "-p", str(port)]
+    if key_path:
+        ssh_args += ["-i", key_path]
+        os.execvp("ssh", ssh_args)
+    else:
+        sshpass = shutil.which("sshpass")
+        if not sshpass:
+            print("Erro: sshpass não encontrado. Instale com: sudo apt install sshpass")
+            input("[ENTER para voltar]")
+            return
+        env = os.environ.copy()
+        env["SSHPASS"] = password
+        os.execvpe("sshpass", ["sshpass", "-e"] + ssh_args, env)
+
+
 def edit_profile():
     name = select_profile()
     if not name:
@@ -497,6 +559,8 @@ def main():
                 remove_profile()
             elif choice == "5":
                 edit_profile()
+            elif choice == "6":
+                tunnel_vps()
             elif choice == "0":
                 break
     except KeyboardInterrupt:
@@ -531,6 +595,12 @@ def main_cli():
     edit_parser.add_argument("--host", help="Novo host/IP")
     edit_parser.add_argument("-p", "--port", type=int, help="Nova porta SSH")
     edit_parser.add_argument("-k", "--key", help="Novo caminho da chave SSH")
+
+    tunnel_parser = subparsers.add_parser("tunnel", help="Encaminhar porta local para a VPS (port forward)")
+    tunnel_parser.add_argument("name", help="Nome do perfil")
+    tunnel_parser.add_argument("local_port", type=int, help="Porta local")
+    tunnel_parser.add_argument("remote_port", type=int, nargs="?", help="Porta remota (padrão: igual à local)")
+    tunnel_parser.add_argument("--remote-host", default="localhost", help="Host remoto visto a partir da VPS (padrão: localhost)")
 
     args = parser.parse_args()
 
@@ -581,6 +651,10 @@ def main_cli():
         config["vps"][args.name] = f"{new_user}@{new_host}:{new_port}|{auth_type}|{new_credential}"
         save_config(config)
         print(f"Perfil '{args.name}' atualizado.")
+
+    elif args.command == "tunnel":
+        remote_port = args.remote_port or args.local_port
+        tunnel_vps(args.name, args.local_port, remote_port, args.remote_host)
 
 
 if __name__ == "__main__":

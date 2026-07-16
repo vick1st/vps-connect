@@ -45,6 +45,7 @@ Abre um menu interativo:
 [3] Conectar a uma VPS
 [4] Remover perfil
 [5] Editar perfil
+[6] Criar túnel (encaminhar porta)
 [0] Sair
 ```
 
@@ -98,7 +99,18 @@ python3 cli_vps.py edit meu-servidor --user admin --port 2222
 
 # Remover perfil
 python3 cli_vps.py remove meu-servidor
+
+# Encaminhar porta local 3000 para a porta 3000 da própria VPS
+python3 cli_vps.py tunnel meu-servidor 3000
+
+# Encaminhar porta local 3000 para a porta 8080 da VPS
+python3 cli_vps.py tunnel meu-servidor 3000 8080
+
+# Encaminhar para um serviço de terceiros visto a partir da VPS (ex: um banco interno)
+python3 cli_vps.py tunnel meu-servidor 5432 5432 --remote-host db.interno.local
 ```
+
+Equivale a `ssh -N -L 3000:localhost:3000 usuario@ip -p porta`, mas usa o perfil salvo — nunca precisa digitar ou ver o IP da VPS. Deixe o comando rodando (Ctrl+C encerra) e acesse `localhost:3000` na sua máquina para falar com a aplicação rodando na VPS.
 
 ### Primeira conexão em um servidor novo
 
